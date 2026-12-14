@@ -1,0 +1,250 @@
+# Default production-grade values for microshop.
+# Override for local Minikube with: -f charts/microshop/values-dev.yaml
+# Override for production HA with:  -f charts/microshop/values-prod.yaml
+
+nameOverride: ""
+fullnameOverride: ""
+
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+
+serviceAccount:
+  create: true
+  automount: false
+  annotations: {}
+  name: ""
+
+image:
+  pullPolicy: IfNotPresent
+  tag: "1.0.0"
+
+# Sensitive configuration.
+# For production, set existingSecret to a Secret managed by External Secrets / Vault / Sealed Secrets.
+# Required keys if using existingSecret:
+#   POSTGRES_USER, POSTGRES_PASSWORD, JWT_SECRET, INTERNAL_TOKEN, ADMIN_EMAIL, ADMIN_PASSWORD,
+#   USERS_DATABASE_URL, PRODUCTS_DATABASE_URL, ORDERS_DATABASE_URL, NOTIFICATIONS_DATABASE_URL
+secrets:
+  existingSecret: ""
+  postgresUser: "app"
+  postgresPassword: "app_password"
+  jwtSecret: "change-me-to-a-strong-random-jwt-secret"
+  internalToken: "change-me-to-a-strong-random-internal-token"
+  adminEmail: "admin@shop.local"
+  adminPassword: "admin123"
+
+# Non-sensitive application configuration stored in ConfigMap.
+config:
+  postgresDb: "postgres"
+  rateLimitPerMinute: "300"
+  tokenTtlSeconds: "3600"
+  productCacheTtl: "60"
+  frontendDir: "/app/frontend"
+
+# Lightweight initContainers wait for dependencies before starting Node.js services.
+initContainers:
+  enabled: true
+  image: "busybox:1.36"
+  pullPolicy: IfNotPresent
+
+# Hardened Pod & Container security contexts for the 5 Node.js microservices (USER node, UID 1000).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# PostgreSQL StatefulSet (database-per-service: users_db, products_db, orders_db, notifications_db)
+postgres:
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  port: 5432
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 2Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Redis StatefulSet (cache, token revocation, rate limiting, and Redis Streams "events")
+redis:
+  image:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+  port: 6379
+  appendonly: true
+  persistence:
+    enabled: true
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+# Five application microservices
+services:
+  gateway:
+    replicaCount: 1
+    image:
+      repository: microshop/gateway
+      tag: ""
+    port: 8080
+    service:
+      type: ClusterIP
+      port: 8080
+      nodePort: null
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+  userService:
+    name: user-service
+    replicaCount: 1
+    image:
+      repository: microshop/user-service
+      tag: ""
+    port: 3001
+    dbName: users_db
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+  productService:
+    name: product-service
+    replicaCount: 1
+    image:
+      repository: microshop/product-service
+      tag: ""
+    port: 3002
+    dbName: products_db
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+  orderService:
+    name: order-service
+    replicaCount: 1
+    image:
+      repository: microshop/order-service
+      tag: ""
+    port: 3003
+    dbName: orders_db
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 5
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+  notificationService:
+    name: notification-service
+    replicaCount: 1
+    image:
+      repository: microshop/notification-service
+      tag: ""
+    port: 3004
+    dbName: notifications_db
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: false
+      minAvailable: 1
+
+# Optional Kubernetes Ingress routing public traffic only to gateway:8080
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: microshop.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Zero-trust NetworkPolicies: default-deny ingress + least-privilege allow rules
+networkPolicy:
+  enabled: true
+
+# Helm test pod configuration (`helm test <release>`)
+tests:
+  image: curlimages/curl:8.12.1
+  pullPolicy: IfNotPresent

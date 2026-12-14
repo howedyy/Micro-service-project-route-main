@@ -1,0 +1,106 @@
+# Production High-Availability overrides
+# Usage:
+#   helm upgrade --install microshop ./charts/microshop \
+#     -f ./charts/microshop/values-prod.yaml \
+#     --set secrets.existingSecret=microshop-prod-secrets \
+#     --set global.imageRegistry=registry.example.com
+
+image:
+  pullPolicy: Always
+
+postgres:
+  persistence:
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+
+redis:
+  persistence:
+    size: 5Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+services:
+  gateway:
+    replicaCount: 2
+    service:
+      type: ClusterIP
+      port: 8080
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+  userService:
+    replicaCount: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+  productService:
+    replicaCount: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+  orderService:
+    replicaCount: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    pdb:
+      enabled: true
+      minAvailable: 1
+  notificationService:
+    replicaCount: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 75
+    pdb:
+      enabled: true
+      minAvailable: 1
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "30"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "30"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+  hosts:
+    - host: microshop.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: microshop-tls
+      hosts:
+        - microshop.example.com
+
+networkPolicy:
+  enabled: true

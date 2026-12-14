@@ -1,0 +1,25 @@
+# Testing override: exposes Postgres, Redis, and product-service on localhost
+# so ./scripts/test.sh (including direct DB/Redis assertions and Test #3 bypass check)
+# can run from the host. Production deployments using `-f docker-compose.yml` keep
+# only gateway:8080 exposed and backend isolated on an internal bridge network.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks:
+      - edge
+      - backend
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - edge
+      - backend
+
+  product-service:
+    ports:
+      - "127.0.0.1:3002:3002"
+    networks:
+      - edge
+      - backend

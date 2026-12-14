@@ -1,0 +1,19 @@
+{{- $full := include "microshop.fullname" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "microshop.configMapName" . }}
+  labels:
+    {{- include "microshop.labels" . | nindent 4 }}
+data:
+  NODE_ENV: "production"
+  POSTGRES_DB: {{ .Values.config.postgresDb | quote }}
+  REDIS_URL: {{ printf "redis://%s-redis:%v" $full .Values.redis.port | quote }}
+  USER_SERVICE_URL: {{ printf "http://%s-user-service:%v" $full .Values.services.userService.port | quote }}
+  PRODUCT_SERVICE_URL: {{ printf "http://%s-product-service:%v" $full .Values.services.productService.port | quote }}
+  ORDER_SERVICE_URL: {{ printf "http://%s-order-service:%v" $full .Values.services.orderService.port | quote }}
+  NOTIFICATION_SERVICE_URL: {{ printf "http://%s-notification-service:%v" $full .Values.services.notificationService.port | quote }}
+  FRONTEND_DIR: {{ .Values.config.frontendDir | quote }}
+  RATE_LIMIT_PER_MINUTE: {{ .Values.config.rateLimitPerMinute | quote }}
+  TOKEN_TTL_SECONDS: {{ .Values.config.tokenTtlSeconds | quote }}
+  PRODUCT_CACHE_TTL: {{ .Values.config.productCacheTtl | quote }}

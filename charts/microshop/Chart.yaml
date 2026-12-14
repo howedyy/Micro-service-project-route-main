@@ -1,0 +1,14 @@
+apiVersion: v2
+name: microshop
+description: Production-grade Helm chart for Microshop (5 Node.js microservices + SPA frontend + PostgreSQL + Redis)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - microservices
+  - nodejs
+  - ecommerce
+  - postgres
+  - redis
+maintainers:
+  - name: Microshop DevOps

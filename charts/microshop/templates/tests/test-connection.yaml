@@ -1,0 +1,57 @@
+{{- $full := include "microshop.fullname" . -}}
+{{- $gw := printf "http://%s-gateway:%v" $full .Values.services.gateway.service.port -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $full }}-test-connection
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" . "component" "test") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  serviceAccountName: {{ include "microshop.serviceAccountName" . }}
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: smoke-test
+      image: {{ .Values.tests.image | quote }}
+      imagePullPolicy: {{ .Values.tests.pullPolicy }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      command:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          echo "1) Checking aggregated /api/health..."
+          HEALTH=$(curl -fsS "{{ $gw }}/api/health")
+          echo "$HEALTH"
+          echo "$HEALTH" | grep -q '"status":"ok"'
+          echo "$HEALTH" | grep -q '"users":{[^}]*"status":"up"'
+          echo "$HEALTH" | grep -q '"products":{[^}]*"status":"up"'
+          echo "$HEALTH" | grep -q '"orders":{[^}]*"status":"up"'
+          echo "$HEALTH" | grep -q '"notifications":{[^}]*"status":"up"'
+          echo "$HEALTH" | grep -q '"gateway":{[^}]*"status":"up"'
+
+          echo "2) Checking SPA frontend serving..."
+          curl -fsS "{{ $gw }}/" | grep -q "<title>Microshop</title>"
+
+          echo "3) Checking public product catalogue..."
+          curl -fsS "{{ $gw }}/api/products" | grep -q "Mechanical Keyboard"
+
+          echo "4) Checking auth enforcement on protected routes..."
+          CODE=$(curl -s -o /dev/null -w "%{http_code}" "{{ $gw }}/api/orders")
+          test "$CODE" = "401"
+
+          echo "All Microshop Helm smoke tests passed!"

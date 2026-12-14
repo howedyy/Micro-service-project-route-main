@@ -1,0 +1,136 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $full := include "microshop.fullname" . -}}
+# 1. Default deny all ingress traffic to pods in this release
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-default-deny-ingress
+  labels:
+    {{- include "microshop.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "microshop.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+---
+# 2. Gateway accepts public / Ingress / test traffic on its HTTP port
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-allow-gateway
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" . "component" "gateway") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.services.gateway.port }}
+{{- range $svc := list
+  (dict "component" "user-service" "port" .Values.services.userService.port)
+  (dict "component" "order-service" "port" .Values.services.orderService.port)
+  (dict "component" "notification-service" "port" .Values.services.notificationService.port)
+}}
+---
+# 3. {{ $svc.component }} accepts traffic ONLY from gateway
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ printf "%s-allow-%s" $full $svc.component }}
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" $ "component" $svc.component) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" $ "component" $svc.component) | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "microshop.selectorLabels" (dict "root" $ "component" "gateway") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $svc.port }}
+{{- end }}
+---
+# 4. product-service accepts traffic ONLY from gateway and order-service
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-allow-product-service
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" . "component" "product-service") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" . "component" "product-service") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "microshop.selectorLabels" (dict "root" . "component" "gateway") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "microshop.selectorLabels" (dict "root" . "component" "order-service") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.services.productService.port }}
+---
+# 5. Postgres accepts traffic ONLY from the 4 backend services
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-allow-postgres
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" . "component" "postgres") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" . "component" "postgres") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $c := list "user-service" "product-service" "order-service" "notification-service" }}
+        - podSelector:
+            matchLabels:
+              {{- include "microshop.selectorLabels" (dict "root" $ "component" $c) | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+---
+# 6. Redis accepts traffic ONLY from the 5 application microservices
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $full }}-allow-redis
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" . "component" "redis") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" . "component" "redis") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $c := list "gateway" "user-service" "product-service" "order-service" "notification-service" }}
+        - podSelector:
+            matchLabels:
+              {{- include "microshop.selectorLabels" (dict "root" $ "component" $c) | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port }}
+{{- end }}

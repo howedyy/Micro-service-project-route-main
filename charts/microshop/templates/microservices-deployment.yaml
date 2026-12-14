@@ -1,0 +1,238 @@
+{{- $root := . -}}
+{{- $full := include "microshop.fullname" . -}}
+{{- $cmName := include "microshop.configMapName" . -}}
+{{- $secName := include "microshop.secretName" . -}}
+{{- $cmSum := include (print $.Template.BasePath "/configmap.yaml") . | sha256sum -}}
+{{- $secSum := include (print $.Template.BasePath "/secret.yaml") . | sha256sum -}}
+{{- $specs := list
+  (dict "component" "user-service" "cfg" .Values.services.userService "dbKey" "USERS_DATABASE_URL" "needsJwt" true "needsAdmin" true "needsTokenTtl" true "needsProductCacheTtl" false "needsProductUrl" false "isGateway" false)
+  (dict "component" "product-service" "cfg" .Values.services.productService "dbKey" "PRODUCTS_DATABASE_URL" "needsJwt" false "needsAdmin" false "needsTokenTtl" false "needsProductCacheTtl" true "needsProductUrl" false "isGateway" false)
+  (dict "component" "order-service" "cfg" .Values.services.orderService "dbKey" "ORDERS_DATABASE_URL" "needsJwt" false "needsAdmin" false "needsTokenTtl" false "needsProductCacheTtl" false "needsProductUrl" true "isGateway" false)
+  (dict "component" "notification-service" "cfg" .Values.services.notificationService "dbKey" "NOTIFICATIONS_DATABASE_URL" "needsJwt" false "needsAdmin" false "needsTokenTtl" false "needsProductCacheTtl" false "needsProductUrl" false "isGateway" false)
+  (dict "component" "gateway" "cfg" .Values.services.gateway "dbKey" "" "needsJwt" true "needsAdmin" false "needsTokenTtl" false "needsProductCacheTtl" false "needsProductUrl" false "isGateway" true)
+-}}
+{{- range $svc := $specs }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-%s" $full $svc.component }}
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" $root "component" $svc.component) | nindent 4 }}
+spec:
+  {{- if not $svc.cfg.autoscaling.enabled }}
+  replicas: {{ $svc.cfg.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" $root "component" $svc.component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "microshop.componentLabels" (dict "root" $root "component" $svc.component) | nindent 8 }}
+      annotations:
+        checksum/config: {{ $cmSum }}
+        checksum/secret: {{ $secSum }}
+    spec:
+      serviceAccountName: {{ include "microshop.serviceAccountName" $root }}
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      {{- with $root.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      {{- if or (gt (int $svc.cfg.replicaCount) 1) $svc.cfg.autoscaling.enabled }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    {{- include "microshop.selectorLabels" (dict "root" $root "component" $svc.component) | nindent 20 }}
+                topologyKey: kubernetes.io/hostname
+      {{- end }}
+      {{- if $root.Values.initContainers.enabled }}
+      initContainers:
+        - name: wait-for-deps
+          image: {{ $root.Values.initContainers.image | quote }}
+          imagePullPolicy: {{ $root.Values.initContainers.pullPolicy }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              wait_tcp() {
+                echo "Waiting for $1:$2..."
+                until nc -z -w 2 "$1" "$2"; do sleep 2; done
+                echo "$1:$2 is reachable"
+              }
+              wait_tcp {{ $full }}-redis {{ $root.Values.redis.port }}
+              {{- if $svc.dbKey }}
+              wait_tcp {{ $full }}-postgres {{ $root.Values.postgres.port }}
+              {{- end }}
+              {{- if $svc.needsProductUrl }}
+              wait_tcp {{ $full }}-product-service {{ $root.Values.services.productService.port }}
+              {{- end }}
+              {{- if $svc.isGateway }}
+              wait_tcp {{ $full }}-user-service {{ $root.Values.services.userService.port }}
+              wait_tcp {{ $full }}-product-service {{ $root.Values.services.productService.port }}
+              wait_tcp {{ $full }}-order-service {{ $root.Values.services.orderService.port }}
+              wait_tcp {{ $full }}-notification-service {{ $root.Values.services.notificationService.port }}
+              {{- end }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+      {{- end }}
+      containers:
+        - name: {{ $svc.component }}
+          image: {{ include "microshop.image" (dict "root" $root "repository" $svc.cfg.image.repository "tag" $svc.cfg.image.tag) | quote }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.cfg.port }}
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: NODE_ENV
+            - name: PORT
+              value: {{ $svc.cfg.port | quote }}
+            - name: REDIS_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: REDIS_URL
+            - name: INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secName }}
+                  key: INTERNAL_TOKEN
+            {{- if $svc.dbKey }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secName }}
+                  key: {{ $svc.dbKey }}
+            {{- end }}
+            {{- if $svc.needsJwt }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secName }}
+                  key: JWT_SECRET
+            {{- end }}
+            {{- if $svc.needsTokenTtl }}
+            - name: TOKEN_TTL_SECONDS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: TOKEN_TTL_SECONDS
+            {{- end }}
+            {{- if $svc.needsAdmin }}
+            - name: ADMIN_EMAIL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secName }}
+                  key: ADMIN_EMAIL
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secName }}
+                  key: ADMIN_PASSWORD
+            {{- end }}
+            {{- if $svc.needsProductCacheTtl }}
+            - name: PRODUCT_CACHE_TTL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: PRODUCT_CACHE_TTL
+            {{- end }}
+            {{- if $svc.needsProductUrl }}
+            - name: PRODUCT_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: PRODUCT_SERVICE_URL
+            {{- end }}
+            {{- if $svc.isGateway }}
+            - name: FRONTEND_DIR
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: FRONTEND_DIR
+            - name: RATE_LIMIT_PER_MINUTE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: RATE_LIMIT_PER_MINUTE
+            - name: USER_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: USER_SERVICE_URL
+            - name: PRODUCT_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: PRODUCT_SERVICE_URL
+            - name: ORDER_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: ORDER_SERVICE_URL
+            - name: NOTIFICATION_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $cmName }}
+                  key: NOTIFICATION_SERVICE_URL
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            {{- toYaml $svc.cfg.resources | nindent 12 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

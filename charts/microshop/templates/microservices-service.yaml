@@ -1,0 +1,30 @@
+{{- $root := . -}}
+{{- $full := include "microshop.fullname" . -}}
+{{- $services := list
+  (dict "component" "user-service" "port" .Values.services.userService.port "type" "ClusterIP" "nodePort" nil)
+  (dict "component" "product-service" "port" .Values.services.productService.port "type" "ClusterIP" "nodePort" nil)
+  (dict "component" "order-service" "port" .Values.services.orderService.port "type" "ClusterIP" "nodePort" nil)
+  (dict "component" "notification-service" "port" .Values.services.notificationService.port "type" "ClusterIP" "nodePort" nil)
+  (dict "component" "gateway" "port" .Values.services.gateway.service.port "targetPort" .Values.services.gateway.port "type" .Values.services.gateway.service.type "nodePort" .Values.services.gateway.service.nodePort)
+-}}
+{{- range $svc := $services }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-%s" $full $svc.component }}
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" $root "component" $svc.component) | nindent 4 }}
+spec:
+  type: {{ $svc.type }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (eq $svc.type "NodePort") $svc.nodePort }}
+      nodePort: {{ $svc.nodePort }}
+      {{- end }}
+  selector:
+    {{- include "microshop.selectorLabels" (dict "root" $root "component" $svc.component) | nindent 4 }}
+{{- end }}

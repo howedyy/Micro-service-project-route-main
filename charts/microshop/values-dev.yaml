@@ -1,0 +1,49 @@
+# Minikube / local development overrides
+# Usage: helm upgrade --install microshop ./charts/microshop -f ./charts/microshop/values-dev.yaml
+
+image:
+  pullPolicy: IfNotPresent
+
+postgres:
+  persistence:
+    size: 1Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 384Mi
+
+redis:
+  persistence:
+    size: 512Mi
+  resources:
+    requests:
+      cpu: 25m
+      memory: 48Mi
+    limits:
+      cpu: 150m
+      memory: 128Mi
+
+services:
+  gateway:
+    replicaCount: 1
+    service:
+      type: NodePort
+      port: 8080
+      nodePort: null # auto-allocated by Kubernetes (set e.g. 30880 to pin)
+  userService:
+    replicaCount: 1
+  productService:
+    replicaCount: 1
+  orderService:
+    replicaCount: 1
+  notificationService:
+    replicaCount: 1
+
+ingress:
+  enabled: false
+
+networkPolicy:
+  enabled: true

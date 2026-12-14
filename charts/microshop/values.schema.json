@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Microshop Helm Chart Values",
+  "type": "object",
+  "required": ["secrets", "config", "postgres", "redis", "services"],
+  "properties": {
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "postgresUser": { "type": "string", "minLength": 1 },
+        "postgresPassword": { "type": "string", "minLength": 1 },
+        "jwtSecret": { "type": "string", "minLength": 8 },
+        "internalToken": { "type": "string", "minLength": 8 },
+        "adminEmail": { "type": "string", "minLength": 3 },
+        "adminPassword": { "type": "string", "minLength": 6 }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "required": ["port", "image"],
+      "properties": {
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "required": ["port", "image"],
+      "properties": {
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "services": {
+      "type": "object",
+      "required": ["gateway", "userService", "productService", "orderService", "notificationService"],
+      "properties": {
+        "gateway": {
+          "type": "object",
+          "properties": {
+            "replicaCount": { "type": "integer", "minimum": 1 },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    }
+  }
+}

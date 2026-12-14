@@ -1,0 +1,34 @@
+{{- $root := . -}}
+{{- $full := include "microshop.fullname" . -}}
+{{- $specs := list
+  (dict "component" "gateway" "cfg" .Values.services.gateway)
+  (dict "component" "user-service" "cfg" .Values.services.userService)
+  (dict "component" "product-service" "cfg" .Values.services.productService)
+  (dict "component" "order-service" "cfg" .Values.services.orderService)
+  (dict "component" "notification-service" "cfg" .Values.services.notificationService)
+-}}
+{{- range $svc := $specs }}
+{{- if $svc.cfg.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ printf "%s-%s" $full $svc.component }}
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" $root "component" $svc.component) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ printf "%s-%s" $full $svc.component }}
+  minReplicas: {{ $svc.cfg.autoscaling.minReplicas }}
+  maxReplicas: {{ $svc.cfg.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $svc.cfg.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}

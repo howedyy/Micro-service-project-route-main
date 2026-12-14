@@ -1,0 +1,25 @@
+{{- $root := . -}}
+{{- $full := include "microshop.fullname" . -}}
+{{- $specs := list
+  (dict "component" "gateway" "cfg" .Values.services.gateway)
+  (dict "component" "user-service" "cfg" .Values.services.userService)
+  (dict "component" "product-service" "cfg" .Values.services.productService)
+  (dict "component" "order-service" "cfg" .Values.services.orderService)
+  (dict "component" "notification-service" "cfg" .Values.services.notificationService)
+-}}
+{{- range $svc := $specs }}
+{{- if $svc.cfg.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ printf "%s-%s" $full $svc.component }}
+  labels:
+    {{- include "microshop.componentLabels" (dict "root" $root "component" $svc.component) | nindent 4 }}
+spec:
+  minAvailable: {{ $svc.cfg.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "microshop.selectorLabels" (dict "root" $root "component" $svc.component) | nindent 6 }}
+{{- end }}
+{{- end }}
